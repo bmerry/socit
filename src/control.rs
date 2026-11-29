@@ -282,8 +282,11 @@ async fn update_soc(
             // Turn off full-export when battery is full, because Sunsynk has
             // a bug where non-essential loads count against export limit when
             // full-export is enabled.
+            // If current == high == low, we don't want to enable export if net
+            // production is negative, because it will cause us to fall below
+            // low.
             if current_soc < 99.0
-                && (current_soc >= high || (current_soc >= low && net_production > 0.0))
+                && (current_soc > high || (current_soc >= low && net_production > 0.0))
             {
                 target = target.max(current_soc.min(high));
                 Some(true)
@@ -566,6 +569,7 @@ mod test {
             device: "dummy".to_string(),
             id: 1,
             min_soc: 25.0,
+            min_export_soc: 30.0,
             fallback_soc: 50.0,
             min_discharge_power: 100.0,  // 2% per hour
             max_discharge_power: 1000.0, // 20% per hour
