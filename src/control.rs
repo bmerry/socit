@@ -273,8 +273,12 @@ async fn update_soc(
         );
         target = current_soc.min(target_soc_high).max(target_soc_low);
         full_export = if info.export_enabled && config.control_export {
-            let low = target_soc_export_low.max(target_soc_low);
-            let high = target_soc_export_high.max(target_soc_high);
+            let low = target_soc_export_low
+                .max(target_soc_low)
+                .max(config.min_export_soc);
+            let high = target_soc_export_high
+                .max(target_soc_high)
+                .max(config.min_export_soc);
             // Turn off full-export when battery is full, because Sunsynk has
             // a bug where non-essential loads count against export limit when
             // full-export is enabled.

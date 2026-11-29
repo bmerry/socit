@@ -65,7 +65,7 @@ There are three SoC levels calculated. When above `target_soc_high`, no grid
 power is needed. Between `target_soc_low` and `target_soc_high`, grid power
 is used for the load, but the battery is not charged, while below
 `target_soc_low`, the battery is charged as well. Finally, the value
-`alarm_soc` has no internal effect, but in stored in the database and can be used
+`alarm_soc` has no internal effect, but is stored in the database and can be used
 by external alerting tools: if the actual SoC is below `alarm_soc`, then there
 is a risk of falling below `minimum_soc`.
 
@@ -101,14 +101,18 @@ excess power going first to export and only to the battery when necessary.
 This will determine a SoC `target_soc_export_low` which is the maximum SoC we
 could have now and be guaranteed not to lose out on generation capacity if we
 don't export from the battery. Similarly, we compute `target_soc_export_high`
-which is the maximum SoC we could have now be guaranteed not to lose on
-generation capacity export from the battery is allowed. If we're above
+which is the maximum SoC we could have now be guaranteed not to lose out on
+generation capacity if export from the battery is allowed. If we're above
 `target_soc_export_high`, we start exporting from the battery; otherwise, if
 we're above `target_soc_export_low` and have more PV than load, we export solar
 but do not export from the battery.
 
 These limits are clamped to be at least `target_soc_low` and `target_soc_high`,
-to avoid running the battery lower than the normal algorithm would do.
+to avoid running the battery lower than the normal algorithm would do, and
+are additionally clamped to be at least `min_export_soc`. Setting
+`min_export_soc` slightly above `min_soc` can be useful to avoid exporting all
+the spare energy in the battery and then needing to import if there is a spike
+in load or a cloudy day.
 
 ## Changelog
 

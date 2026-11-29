@@ -36,6 +36,8 @@ pub struct InverterConfig {
     // TODO: validation of range
     pub min_soc: f64,
     pub fallback_soc: f64,
+    #[serde(default)]
+    pub min_export_soc: f64,
     pub min_discharge_power: f64,
     pub max_discharge_power: f64,
     pub charge_power: f64,

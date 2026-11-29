@@ -37,6 +37,10 @@ min_soc = 25
 # shedding without running out of battery.
 fallback_soc = 50
 
+# Minimum state of charge to which battery should be drained by exporting
+# power from it.
+min_export_soc = 35
+
 # Minimum load (W), including overhead for the battery itself. Setting this too
 # high may cause your battery to be pre-charged unnecessarily. Setting it too
 # low will cause your battery to spend more time at lower levels of charge.
