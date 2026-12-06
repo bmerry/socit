@@ -34,7 +34,6 @@ clap = { version = "4.2.5", features = ["derive"] }
 env_logger = "0.11.5"
 futures = { version = "0.3.28", default-features = false }
 humantime-serde = "1.1.1"
-influxdb2 = { version = "0.5.2", default-features = false, features = ["rustls"] }
 log = "0.4.17"
 modbus-robust = { version = "0.3.0" }
 radians = "0.3.1"

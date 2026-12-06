@@ -88,7 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         control::poll_esp(&api, &schedule_id, config.esp.interval, &state, esp_token).await;
     });
     let mut monitor: Box<dyn Monitor> = match &config.influxdb2 {
-        Some(conf) => Box::new(Influxdb2Monitor::new(conf).await),
+        Some(conf) => Box::new(Influxdb2Monitor::new(conf).await?),
         None => Box::new(NullMonitor {}),
     };
     let panel_predictors: Vec<_> = config
