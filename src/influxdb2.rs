@@ -15,7 +15,7 @@
  */
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use log::{info, warn};
 use serde::Deserialize;
 use std::error::Error;
@@ -86,7 +86,7 @@ pub struct Influxdb2Monitor {
  */
 fn encode_write<'a>(
     measurement: &str,
-    timestamp: &DateTime<Utc>,
+    timestamp: Timestamp,
     fields: impl IntoIterator<Item = (&'a str, FieldValue)>,
 ) -> String {
     let mut line = measurement.to_string();
@@ -109,7 +109,7 @@ fn encode_write<'a>(
         }
     }
     line.push(' ');
-    line.push_str(&timestamp.timestamp().to_string());
+    line.push_str(&timestamp.as_second().to_string());
     line.push('\n');
     line
 }
@@ -123,7 +123,7 @@ impl Influxdb2Monitor {
     async fn write<'a>(
         &self,
         measurement: &str,
-        timestamp: &DateTime<Utc>,
+        timestamp: Timestamp,
         fields: impl IntoIterator<Item = (&'_ str, FieldValue)>,
     ) -> Result<(), Box<dyn Error>> {
         let encoded = encode_write(measurement, timestamp, fields);
@@ -212,10 +212,10 @@ impl Monitor for Influxdb2Monitor {
         if let Some(next_change) = update.next_change {
             fields.push((
                 "next_change_seconds",
-                ((next_change - update.time).num_milliseconds() as f64 * 1e-3).into(),
+                (next_change - update.time).as_secs_f64().into(),
             ));
         }
-        self.write("socit", &update.time, fields).await
+        self.write("socit", update.time, fields).await
     }
 
     async fn coil_update(&mut self, update: CoilUpdate) -> Result<(), Box<dyn Error>> {
@@ -226,14 +226,14 @@ impl Monitor for Influxdb2Monitor {
         if let Some(setting) = update.setting {
             fields.push(("setting", setting.into()));
         }
-        self.write("socit-coil", &update.time, fields).await
+        self.write("socit-coil", update.time, fields).await
     }
 }
 
 #[cfg(test)]
 mod test {
     use super::{FieldValue, encode_write};
-    use chrono::DateTime;
+    use jiff::Timestamp;
 
     #[test]
     fn test_encode_write() {
@@ -242,8 +242,8 @@ mod test {
             ("my_true_field", true.into()),
             ("my_false_field", false.into()),
         ];
-        let time = DateTime::from_timestamp(1234567890, 987654321).unwrap();
-        let result = encode_write("measurement", &time, fields.iter().cloned());
+        let time = Timestamp::constant(1234567890, 987654321);
+        let result = encode_write("measurement", time, fields.iter().cloned());
         assert_eq!(
             result,
             "measurement my_float_field=1.25,my_true_field=true,my_false_field=false 1234567890\n"

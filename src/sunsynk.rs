@@ -15,8 +15,8 @@
  */
 
 use async_trait::async_trait;
-use chrono::naive::{NaiveDate, NaiveDateTime, NaiveTime};
-use chrono::{Duration, DurationRound, Timelike};
+use jiff::civil::{DateTime, Time};
+use jiff::{Span, Unit};
 use log::info;
 use std::io::ErrorKind;
 use tokio_modbus::client::Context;
@@ -47,24 +47,24 @@ pub struct SunsynkInverter {
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub struct Program {
-    pub time: NaiveTime,
+    pub time: Time,
     pub soc: u16, // %
 }
 
 /// Decode time from a modbus register.
 ///
 /// If the stored time does not represent a valid time of day, returns None.
-fn decode_time(raw: u16) -> Option<NaiveTime> {
+fn decode_time(raw: u16) -> Option<Time> {
     // The time is stored as hours * 100 + minutes.
-    let h = raw / 100;
-    let m = raw % 100;
-    NaiveTime::from_hms_opt(h.into(), m.into(), 0)
+    let h = (raw / 100).try_into().ok()?;
+    let m = (raw % 100).try_into().ok()?;
+    Time::new(h, m, 0, 0).ok()
 }
 
 /// Encode time to store in a modbus register.
 ///
 /// The seconds part of the time is ignored.
-fn encode_time(time: NaiveTime) -> u16 {
+fn encode_time(time: Time) -> u16 {
     (time.hour() * 100 + time.minute()) as u16
 }
 
@@ -81,15 +81,16 @@ fn round_soc(soc: f64) -> u16 {
 }
 
 /// Construct programs to load
-fn make_programs(target: f64, fallback: f64, now_local: NaiveDateTime) -> [Program; NUM_PROGRAMS] {
+fn make_programs(target: f64, fallback: f64, now_local: DateTime) -> [Program; NUM_PROGRAMS] {
     let target = round_soc(target);
     let fallback = round_soc(fallback);
     let mut programs = [Program::default(); NUM_PROGRAMS];
     // The inverter truncates program times to the nearest 5 minutes.
     // Set target in a 20-minute window around the current time.
-    let step = Duration::seconds(300);
-    programs[0].time = (now_local - step * 2).duration_round(step).unwrap().time();
-    programs[1].time = (now_local + step * 2).duration_round(step).unwrap().time();
+    let step = Span::new().minutes(5);
+    let rounding = (Unit::Minute, 5);
+    programs[0].time = (now_local - step * 2).round(rounding).unwrap().time();
+    programs[1].time = (now_local + step * 2).round(rounding).unwrap().time();
     // Fill in the rest with 5-minute intervals
     for i in 2..NUM_PROGRAMS {
         programs[i].time = programs[i - 1].time + step;
@@ -197,17 +198,16 @@ impl SunsynkInverter {
         Ok(())
     }
 
-    pub async fn get_clock(&mut self) -> Result<NaiveDateTime> {
+    pub async fn get_clock(&mut self) -> Result<DateTime> {
         let data = self.read(REG_CLOCK, 3).await?;
-        let year = 2000 + (data[0] >> 8) as i32;
-        let month = (data[0] & 0xff) as u32;
-        let day = (data[1] >> 8) as u32;
-        let hour = (data[1] & 0xff) as u32;
-        let minute = (data[2] >> 8) as u32;
-        let second = (data[2] & 0xff) as u32;
-        Ok(NaiveDate::from_ymd_opt(year, month, day)
-            .and_then(|x| x.and_hms_opt(hour, minute, second))
-            .ok_or_else(|| std::io::Error::from(ErrorKind::InvalidData))?)
+        let year = 2000 + (data[0] >> 8) as i16;
+        let month = (data[0] & 0xff) as i8;
+        let day = (data[1] >> 8) as i8;
+        let hour = (data[1] & 0xff) as i8;
+        let minute = (data[2] >> 8) as i8;
+        let second = (data[2] & 0xff) as i8;
+        Ok(DateTime::new(year, month, day, hour, minute, second, 0)
+            .map_err(|_| std::io::Error::from(ErrorKind::InvalidData))?)
     }
 }
 

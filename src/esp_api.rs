@@ -14,23 +14,23 @@
  * with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use chrono::naive::NaiveDate;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use reqwest::Client;
 use serde::Deserialize;
 use std::time::Duration;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Event {
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
     pub note: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct ScheduleSlot {
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -41,7 +41,7 @@ pub struct ScheduleStage {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct ScheduleDay {
-    pub date: NaiveDate,
+    pub date: Date,
     pub name: String,
     pub schedule: Vec<ScheduleStage>,
 }

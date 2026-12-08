@@ -15,12 +15,12 @@
  */
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::error::Error;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct SocUpdate {
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     pub target_soc_low: f64,
     pub target_soc_high: f64,
     pub alarm_soc: f64,
@@ -29,12 +29,12 @@ pub struct SocUpdate {
     pub current_soc: f64,
     pub predicted_pv: f64, // In watts
     pub is_loadshedding: bool,
-    pub next_change: Option<DateTime<Utc>>,
+    pub next_change: Option<Timestamp>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct CoilUpdate {
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     pub active: bool,
     pub target: Option<f64>,  // In watts
     pub setting: Option<f64>, // In watts

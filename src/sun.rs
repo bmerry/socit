@@ -35,7 +35,7 @@
 // Lots of variables from external equations don't have snake case
 #![allow(non_snake_case)]
 
-use chrono::{DateTime, TimeZone};
+use jiff::Timestamp;
 use radians::{Angle, Deg64, Rad64, Unit, Wrap64};
 use std::f64::consts::PI;
 use std::ops::{Index, IndexMut, Mul, Neg};
@@ -151,11 +151,11 @@ fn Rz<U: Unit<f64>>(r: Angle<f64, U>) -> Matrix {
 }
 
 /// Convert time to a Julian Date relative to some base time (given as UNIX time)
-fn timestamp_f64<Tz: TimeZone>(time: &DateTime<Tz>, epoch: f64) -> f64 {
-    ((time.timestamp() as f64 - epoch) + 1e-9 * (time.timestamp_subsec_nanos() as f64)) / 86400.0
+fn timestamp_f64(time: Timestamp, epoch: f64) -> f64 {
+    ((time.as_second() as f64 - epoch) + 1e-9 * (time.subsec_nanosecond() as f64)) / 86400.0
 }
 
-fn earth_rotation_angle<Tz: TimeZone>(time: &DateTime<Tz>) -> Wrap64 {
+fn earth_rotation_angle(time: Timestamp) -> Wrap64 {
     // This ignores the difference between UTC and UT1. As such, there
     // isn't too much point worrying about the loss of precision in
     // presenting time as a single floating-point value.
@@ -166,13 +166,8 @@ fn earth_rotation_angle<Tz: TimeZone>(time: &DateTime<Tz>) -> Wrap64 {
 }
 
 /// Direction from location to the sun, in east-north-up coordinate frame
-fn sun_direction<Tz, U1, U2>(
-    lat: Angle<f64, U1>,
-    lon: Angle<f64, U2>,
-    time: &DateTime<Tz>,
-) -> Vector
+fn sun_direction<U1, U2>(lat: Angle<f64, U1>, lon: Angle<f64, U2>, time: Timestamp) -> Vector
 where
-    Tz: TimeZone,
     U1: Unit<f64>,
     U2: Unit<f64>,
 {
@@ -207,9 +202,9 @@ where
     Matrix([l_x.0, l_y.0, l_z.0]) * r_tirs.normalized() // ignores TIRS -> ITRS corrections
 }
 
-pub trait SolarPredictor<Tz: TimeZone>: Sync + Send {
+pub trait SolarPredictor: Sync + Send {
     /// Compute peak energy (in W) for a solar panel at a given time
-    fn power(&self, time: &DateTime<Tz>) -> f64;
+    fn power(&self, time: Timestamp) -> f64;
 }
 
 pub struct PanelSolarPredictor<U1, U2, U3, U4>
@@ -250,15 +245,14 @@ where
     }
 }
 
-impl<Tz, U1, U2, U3, U4> SolarPredictor<Tz> for PanelSolarPredictor<U1, U2, U3, U4>
+impl<U1, U2, U3, U4> SolarPredictor for PanelSolarPredictor<U1, U2, U3, U4>
 where
-    Tz: TimeZone,
     U1: Unit<f64> + Sync + Send,
     U2: Unit<f64> + Sync + Send,
     U3: Unit<f64> + Sync + Send,
     U4: Unit<f64> + Sync + Send,
 {
-    fn power(&self, time: &DateTime<Tz>) -> f64 {
+    fn power(&self, time: Timestamp) -> f64 {
         let sun_dir = sun_direction(self.lat, self.lon, time);
         if sun_dir[2] <= 0.0 {
             return 0.0; // below horizon
@@ -280,15 +274,17 @@ impl<T> ArraySolarPredictor<T> {
     }
 }
 
-impl<Tz: TimeZone, T: SolarPredictor<Tz>> SolarPredictor<Tz> for ArraySolarPredictor<T> {
-    fn power(&self, time: &DateTime<Tz>) -> f64 {
+impl<T: SolarPredictor> SolarPredictor for ArraySolarPredictor<T> {
+    fn power(&self, time: Timestamp) -> f64 {
         self.elements.iter().map(|e| e.power(time)).sum()
     }
 }
 
 #[cfg(test)]
 pub(crate) mod test {
-    use chrono::{DateTime, NaiveTime, TimeZone};
+    use jiff::civil::Time;
+    use jiff::tz::TimeZone;
+    use jiff::{Timestamp, Unit};
 
     use crate::sun::SolarPredictor;
 
@@ -296,14 +292,14 @@ pub(crate) mod test {
     ///
     /// The power is linear over a given time range (every day, in UTC) and zero outside it.
     pub struct LinearSolarPredictor {
-        start: NaiveTime,
-        stop: NaiveTime,
+        start: Time,
+        stop: Time,
         start_power: f64,
         stop_power: f64,
     }
 
     impl LinearSolarPredictor {
-        pub fn new(start: NaiveTime, stop: NaiveTime, start_power: f64, stop_power: f64) -> Self {
+        pub fn new(start: Time, stop: Time, start_power: f64, stop_power: f64) -> Self {
             Self {
                 start,
                 stop,
@@ -313,14 +309,14 @@ pub(crate) mod test {
         }
     }
 
-    impl<Tz: TimeZone> SolarPredictor<Tz> for LinearSolarPredictor {
-        fn power(&self, time: &DateTime<Tz>) -> f64 {
-            let t = time.to_utc().time();
+    impl SolarPredictor for LinearSolarPredictor {
+        fn power(&self, time: Timestamp) -> f64 {
+            let t = time.to_zoned_datetime(TimeZone::UTC).time();
             if t < self.start || t >= self.stop {
                 0.0
             } else {
-                let t_ofs = (t - self.start).num_milliseconds() as f64;
-                let stop_ofs = (self.stop - self.start).num_milliseconds() as f64;
+                let t_ofs = (t - self.start).total(Unit::Second).unwrap();
+                let stop_ofs = (self.stop - self.start).total(Unit::Second).unwrap();
                 t_ofs / stop_ofs * (self.stop_power - self.start_power) + self.start_power
             }
         }

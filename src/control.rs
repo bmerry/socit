@@ -15,13 +15,13 @@
  */
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
 use futures::StreamExt;
+use jiff::{SignedDuration, Timestamp};
 use log::{error, info, warn};
 use std::cmp::min;
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::time::MissedTickBehavior;
 use tokio_stream::StreamMap;
 use tokio_util::sync::CancellationToken;
@@ -34,7 +34,7 @@ use crate::sun::SolarPredictor;
 
 pub struct State {
     pub response: ScheduleResponse,
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
 }
 
 pub async fn poll_esp(
@@ -56,7 +56,7 @@ pub async fn poll_esp(
                 let mut lock = state.lock().unwrap();
                 *lock = Some(State {
                     response,
-                    time: Utc::now(),
+                    time: Timestamp::now(),
                 });
                 drop(lock);
                 info!("Successfully updated schedule info from EskomSePush");
@@ -68,13 +68,13 @@ pub async fn poll_esp(
     }
 }
 
-fn filter_state(state: &Option<State>, min_time: DateTime<Utc>) -> Option<&State> {
+fn filter_state(state: &Option<State>, min_time: Timestamp) -> Option<&State> {
     state.as_ref().filter(|state| state.time >= min_time)
 }
 
 /// Number of (non-integer) hours in a duration
-fn duration_hours(duration: Duration) -> f64 {
-    (duration.num_milliseconds() as f64) / 3600000.0
+fn duration_hours(duration: SignedDuration) -> f64 {
+    duration.as_secs_f64() / 3600.0
 }
 
 /// What to simulate when no load-shedding and not enough solar
@@ -97,13 +97,13 @@ enum ExportMode {
 
 fn target_soc_helper(
     config: &InverterConfig,
-    predictor: &dyn SolarPredictor<Utc>,
+    predictor: &dyn SolarPredictor,
     state: &State,
     info: &Info,
-    now: DateTime<Utc>,
+    now: Timestamp,
     mode: SimMode,
-) -> (f64, DateTime<Utc>) {
-    let step = Duration::seconds(60);
+) -> (f64, Timestamp) {
+    let step = SignedDuration::from_secs(60);
     let step_h = duration_hours(step);
     let depth = info.capacity - config.min_soc * 0.01 * info.capacity;
 
@@ -116,7 +116,7 @@ fn target_soc_helper(
      * current point falls into load-shedding, check that there will
      * be enough to get to the end with pessimistic assumptions.
      */
-    let goal = now + Duration::seconds(86400);
+    let goal = now + Duration::from_secs(86400);
     let mut t = now;
     let mut observe = |wh, t| {
         if wh < worst {
@@ -133,7 +133,7 @@ fn target_soc_helper(
                 observe(end_wh.max(floor), t);
             }
         }
-        let mut power = predictor.power(&(t + step / 2));
+        let mut power = predictor.power(t + step / 2);
         power -= config.min_discharge_power;
         power = power.min(config.charge_power);
         if have_grid {
@@ -158,10 +158,10 @@ fn target_soc_helper(
 
 fn target_socs(
     config: &InverterConfig,
-    predictor: &dyn SolarPredictor<Utc>,
+    predictor: &dyn SolarPredictor,
     state: Option<&State>,
     info: &Info,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> (f64, f64, f64) {
     match state {
         None => (config.fallback_soc, config.fallback_soc, config.min_soc),
@@ -182,22 +182,22 @@ fn target_socs(
 
 fn export_soc_helper(
     config: &InverterConfig,
-    predictor: &dyn SolarPredictor<Utc>,
+    predictor: &dyn SolarPredictor,
     info: &Info,
-    now: DateTime<Utc>,
+    now: Timestamp,
     mode: ExportMode,
 ) -> f64 {
     // TODO: take load shedding into account (can't export during load shedding)
-    let step = Duration::seconds(60);
+    let step = SignedDuration::from_secs(60);
     let step_h = duration_hours(step);
-    let goal = now + Duration::seconds(86400);
+    let goal = now + Duration::from_secs(86400);
     let mut t = now;
     let mut cur = 0.0f64;
     let mut peak = 0.0f64;
     let mut entered = false;
 
     while t < goal {
-        let power = predictor.power(&(t + step / 2));
+        let power = predictor.power(t + step / 2);
         let generating = power > 0.0;
         let power = power - config.min_discharge_power;
         let power = match mode {
@@ -228,9 +228,9 @@ fn export_soc_helper(
 
 fn export_soc(
     config: &InverterConfig,
-    predictor: &dyn SolarPredictor<Utc>,
+    predictor: &dyn SolarPredictor,
     info: &Info,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> (f64, f64) {
     (
         export_soc_helper(config, predictor, info, now, ExportMode::Hold),
@@ -241,11 +241,11 @@ fn export_soc(
 async fn update_soc(
     inverter: &mut dyn Inverter,
     config: &InverterConfig,
-    predictor: &dyn SolarPredictor<Utc>,
+    predictor: &dyn SolarPredictor,
     monitor: &mut dyn Monitor,
     state: &Mutex<Option<State>>,
     esp_timeout: Duration,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<()> {
     let info = inverter.get_info().await?;
     let current_soc = inverter.get_soc().await?;
@@ -319,7 +319,7 @@ async fn update_soc(
             target_soc_export_low,
             target_soc_export_high,
             current_soc,
-            predicted_pv: predictor.power(&now),
+            predicted_pv: predictor.power(now),
             is_loadshedding,
             next_change,
         };
@@ -345,14 +345,14 @@ trait Controller: Send + Unpin {
         &mut self,
         inverter: &mut dyn Inverter,
         monitor: &mut dyn Monitor,
-        now: DateTime<Utc>,
+        now: Timestamp,
     );
     async fn shutdown(&mut self, inverter: &mut dyn Inverter);
 }
 
 struct SocController<'a> {
     config: &'a InverterConfig,
-    predictor: &'a dyn SolarPredictor<Utc>,
+    predictor: &'a dyn SolarPredictor,
     state: &'a Mutex<Option<State>>,
     esp_timeout: Duration,
 }
@@ -360,7 +360,7 @@ struct SocController<'a> {
 impl<'a> SocController<'a> {
     fn new(
         config: &'a InverterConfig,
-        predictor: &'a dyn SolarPredictor<Utc>,
+        predictor: &'a dyn SolarPredictor,
         state: &'a Mutex<Option<State>>,
         esp_timeout: Duration,
     ) -> Self {
@@ -383,7 +383,7 @@ impl Controller for SocController<'_> {
         &mut self,
         inverter: &mut dyn Inverter,
         monitor: &mut dyn Monitor,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) {
         if let Err(err) = update_soc(
             inverter,
@@ -438,7 +438,7 @@ impl<'a> CoilController<'a> {
         &mut self,
         inverter: &mut dyn Inverter,
         monitor: &mut dyn Monitor,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<()> {
         let info = inverter.get_coil().await?;
         let mut target = None;
@@ -498,7 +498,7 @@ impl Controller for CoilController<'_> {
         &mut self,
         inverter: &mut dyn Inverter,
         monitor: &mut dyn Monitor,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) {
         match self.update_fallible(inverter, monitor, now).await {
             Ok(_) => {}
@@ -514,7 +514,7 @@ impl Controller for CoilController<'_> {
 pub async fn control_inverter(
     inverter: &mut dyn Inverter,
     config: &Config,
-    predictor: &dyn SolarPredictor<Utc>,
+    predictor: &dyn SolarPredictor,
     monitor: &mut dyn Monitor,
     state: &Mutex<Option<State>>,
     esp_timeout: Duration,
@@ -539,7 +539,7 @@ pub async fn control_inverter(
 
     loop {
         tokio::select! {
-            Some((idx, _)) = stream.next() => { controllers[idx].update(inverter, monitor, Utc::now()).await; }
+            Some((idx, _)) = stream.next() => { controllers[idx].update(inverter, monitor, Timestamp::now()).await; }
             _ = token.cancelled() => { break; }
         }
     }
@@ -552,8 +552,11 @@ pub async fn control_inverter(
 #[cfg(test)]
 mod test {
     use approx::assert_relative_eq;
-    use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
+    use jiff::Timestamp;
+    use jiff::civil::{DateTime, Time};
+    use jiff::tz::TimeZone;
     use std::sync::Mutex;
+    use std::time::Duration;
 
     use super::{Controller, SocController, State};
     use crate::config::InverterConfig;
@@ -596,12 +599,12 @@ mod test {
 
     /// Fixture with a single loadshedding window
     fn response_loadshedding1(
-        start_hour: u32,
-        start_min: u32,
-        start_sec: u32,
-        end_hour: u32,
-        end_min: u32,
-        end_sec: u32,
+        start_hour: i8,
+        start_min: i8,
+        start_sec: i8,
+        end_hour: i8,
+        end_min: i8,
+        end_sec: i8,
     ) -> ScheduleResponse {
         let mut response = response_no_loadshedding();
         response.events.push(crate::esp_api::Event {
@@ -612,18 +615,17 @@ mod test {
         response
     }
 
-    fn hms(hour: u32, min: u32, sec: u32) -> DateTime<Utc> {
-        NaiveDate::from_ymd_opt(2025, 10, 11)
+    fn hms(hour: i8, min: i8, sec: i8) -> Timestamp {
+        DateTime::constant(2025, 10, 11, hour, min, sec, 0)
+            .to_zoned_datetime(TimeZone::UTC)
             .unwrap()
-            .and_hms_opt(hour, min, sec)
-            .unwrap()
-            .and_utc()
+            .timestamp()
     }
 
-    fn predictor() -> impl SolarPredictor<Utc> {
+    fn predictor() -> impl SolarPredictor {
         LinearSolarPredictor::new(
-            NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
-            NaiveTime::from_hms_opt(15, 0, 0).unwrap(),
+            Time::constant(9, 0, 0, 0),
+            Time::constant(15, 0, 0, 0),
             3000.0,
             3000.0,
         )
@@ -637,7 +639,7 @@ mod test {
         let state_mutex = Mutex::new(None);
         let predictor = predictor();
         let mut controller =
-            SocController::new(&config, &predictor, &state_mutex, Duration::seconds(3600));
+            SocController::new(&config, &predictor, &state_mutex, Duration::from_secs(3600));
         let mut monitor = NullMonitor {};
         controller
             .update(&mut inverter, &mut monitor, hms(6, 0, 0))
@@ -657,7 +659,7 @@ mod test {
         }));
         let predictor = predictor();
         let mut controller =
-            SocController::new(&config, &predictor, &state_mutex, Duration::seconds(3600));
+            SocController::new(&config, &predictor, &state_mutex, Duration::from_secs(3600));
         let mut monitor = NullMonitor {};
         // 3 hours until the solar switches on, at 100W (2% per hour)
         controller.update(&mut inverter, &mut monitor, now).await;
@@ -678,8 +680,12 @@ mod test {
             time: hms(0, 0, 0),
         }));
         let predictor = predictor();
-        let mut controller =
-            SocController::new(&config, &predictor, &state_mutex, Duration::seconds(86400));
+        let mut controller = SocController::new(
+            &config,
+            &predictor,
+            &state_mutex,
+            Duration::from_secs(86400),
+        );
         let mut monitor = NullMonitor {};
         // We could use up to 40% during loadshedding (20%/h for 2h), and want
         // to end with 25%, so we need to start load-shedding at 65%.
@@ -712,8 +718,12 @@ mod test {
             time: hms(0, 0, 0),
         }));
         let predictor = predictor();
-        let mut controller =
-            SocController::new(&config, &predictor, &state_mutex, Duration::seconds(86400));
+        let mut controller = SocController::new(
+            &config,
+            &predictor,
+            &state_mutex,
+            Duration::from_secs(86400),
+        );
         let mut monitor = NullMonitor {};
 
         controller

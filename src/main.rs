@@ -59,7 +59,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::init();
     let args = Args::parse();
     let config: Config = toml::from_str(&std::fs::read_to_string(args.config_file)?)?;
-    let esp_timeout = chrono::Duration::from_std(config.esp.timeout)?;
 
     let mut inverter = SunsynkInverter::new(&config.inverter.device, config.inverter.id);
     if let Ok(programs) = inverter.get_programs().await {
@@ -115,7 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             &predictor,
             &mut *monitor,
             &state2,
-            esp_timeout,
+            config.esp.timeout,
             control_token,
         )
         .await;
