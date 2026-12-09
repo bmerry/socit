@@ -65,7 +65,7 @@ fn decode_time(raw: u16) -> Option<Time> {
 ///
 /// The seconds part of the time is ignored.
 fn encode_time(time: Time) -> u16 {
-    (time.hour() * 100 + time.minute()) as u16
+    (time.hour() as u16) * 100 + (time.minute() as u16)
 }
 
 /// Convert state of charge to u16 and clamp
@@ -273,5 +273,18 @@ impl Inverter for SunsynkInverter {
         // TODO check the settings!
         let value = if enable { 0 } else { 2 };
         self.write(REG_SYSTEM_MODE, &[value]).await
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::sunsynk::*;
+    use jiff::civil::Time;
+
+    #[test]
+    fn test_encode_time() {
+        assert_eq!(encode_time(Time::constant(0, 1, 0, 0)), 1);
+        assert_eq!(encode_time(Time::constant(10, 33, 17, 0)), 1033);
+        assert_eq!(encode_time(Time::constant(23, 11, 00, 0)), 2311);
     }
 }
