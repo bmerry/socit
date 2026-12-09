@@ -287,4 +287,13 @@ mod test {
         assert_eq!(encode_time(Time::constant(10, 33, 17, 0)), 1033);
         assert_eq!(encode_time(Time::constant(23, 11, 00, 0)), 2311);
     }
+
+    #[test]
+    fn test_decode_time() {
+        assert_eq!(decode_time(1), Some(Time::constant(0, 1, 0, 0)));
+        assert_eq!(decode_time(1033), Some(Time::constant(10, 33, 0, 0)));
+        assert_eq!(decode_time(3033), None);
+        assert_eq!(decode_time(65535), None);
+        assert_eq!(decode_time(1060), None);
+    }
 }
