@@ -22,6 +22,7 @@ authors = ["Bruce Merry"]
 license = "GPL-3.0-or-later"
 description = "Dynamically control inverter SoC settings"
 repository = "https://github.com/bmerry/socit"
+rust-version = "1.88.0"
 
 [profile.release]
 strip = true
