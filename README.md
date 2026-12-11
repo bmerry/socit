@@ -116,6 +116,14 @@ in load or a cloudy day.
 
 ## Changelog
 
+### 0.6.0
+
+- Add `min_export_soc` configuration option.
+- Remove dependency on influxdb2 crate, which use an old (and insecure) version
+  of rustls.
+- Use jiff instead of chrono, as the latter is unmaintained.
+- Update other dependencies.
+
 ### 0.5.0
 
 - Make it optional for socit to control whether to export all power to the
