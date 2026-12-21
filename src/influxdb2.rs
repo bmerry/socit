@@ -172,7 +172,7 @@ impl Influxdb2Monitor {
             Ok(health_check) => match health_check.status {
                 HealthCheckStatus::Fail => match health_check.message {
                     Some(ref message) => {
-                        warn!("Influxdb server is unhealthy: {}", message);
+                        warn!("Influxdb server is unhealthy: {message}");
                     }
                     None => {
                         warn!("Influxdb server is unhealthy");
@@ -186,7 +186,7 @@ impl Influxdb2Monitor {
                 }
             },
             Err(err) => {
-                warn!("Could not connect to Influxdb server: {}", err);
+                warn!("Could not connect to Influxdb server: {err}");
             }
         }
         Ok(me)
