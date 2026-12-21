@@ -19,6 +19,7 @@ use jiff::Timestamp;
 use log::{info, warn};
 use serde::Deserialize;
 use std::error::Error;
+use std::time::Duration;
 
 use crate::config::Influxdb2Config;
 use crate::monitoring::{CoilUpdate, Monitor, SocUpdate};
@@ -160,6 +161,7 @@ impl Influxdb2Monitor {
 
         let client = reqwest::Client::builder()
             .default_headers(headers)
+            .timeout(Duration::from_secs(5))
             .build()?;
         let me = Self {
             client,
