@@ -24,19 +24,6 @@ use std::time::Duration;
 use crate::config::Influxdb2Config;
 use crate::monitoring::{CoilUpdate, Monitor, SocUpdate};
 
-#[derive(Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
-#[serde(rename_all = "camelCase")]
-enum HealthCheckStatus {
-    Pass,
-    Fail,
-}
-
-#[derive(Deserialize)]
-struct HealthCheck {
-    status: HealthCheckStatus,
-    message: Option<String>,
-}
-
 #[derive(Deserialize, Debug)]
 struct ClientError {
     code: String,
@@ -116,9 +103,13 @@ fn encode_write<'a>(
 }
 
 impl Influxdb2Monitor {
-    async fn health(&self) -> Result<HealthCheck, Box<dyn Error>> {
-        let response: reqwest::Response = self.client.get(self.base.join("health")?).send().await?;
-        Ok(response.error_for_status()?.json::<HealthCheck>().await?)
+    async fn health(&self) -> Result<(), Box<dyn Error>> {
+        self.client
+            .get(self.base.join("health")?)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
     }
 
     async fn write<'a>(
@@ -171,22 +162,12 @@ impl Influxdb2Monitor {
         };
 
         match me.health().await {
-            Ok(health_check) => match health_check.status {
-                HealthCheckStatus::Fail => match health_check.message {
-                    Some(ref message) => {
-                        warn!("Influxdb server is unhealthy: {message}");
-                    }
-                    None => {
-                        warn!("Influxdb server is unhealthy");
-                    }
-                },
-                HealthCheckStatus::Pass => {
-                    info!(
-                        "Successfully connected to Influxdb server at {}",
-                        config.host
-                    );
-                }
-            },
+            Ok(_) => {
+                info!(
+                    "Successfully connected to Influxdb server at {}",
+                    config.host
+                );
+            }
             Err(err) => {
                 warn!("Could not connect to Influxdb server: {err}");
             }
