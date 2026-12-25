@@ -61,7 +61,8 @@ impl From<bool> for FieldValue {
 
 pub struct Influxdb2Monitor {
     client: reqwest::Client,
-    base: reqwest::Url,
+    health_url: reqwest::Url,
+    write_url: reqwest::Url,
     org: String,
     bucket: String,
 }
@@ -105,7 +106,7 @@ fn encode_write<'a>(
 impl Influxdb2Monitor {
     async fn health(&self) -> Result<(), Box<dyn Error>> {
         self.client
-            .get(self.base.join("health")?)
+            .get(self.health_url.clone())
             .send()
             .await?
             .error_for_status()?;
@@ -119,10 +120,9 @@ impl Influxdb2Monitor {
         fields: impl IntoIterator<Item = (&'_ str, FieldValue)>,
     ) -> Result<(), Box<dyn Error>> {
         let encoded = encode_write(measurement, timestamp, fields);
-        let url = self.base.join("api/v2/write")?;
         let response = self
             .client
-            .post(url)
+            .post(self.write_url.clone())
             .header(reqwest::header::CONTENT_TYPE, "text/plain; charset=utf-8")
             .header(reqwest::header::ACCEPT, "application/json")
             .query(&[
@@ -154,9 +154,16 @@ impl Influxdb2Monitor {
             .default_headers(headers)
             .timeout(Duration::from_secs(5))
             .build()?;
+        let base = reqwest::Url::parse(&config.host)?;
+        let health_url = base.join("health")?;
+        let write_url = match config.write_url {
+            Some(ref url) => reqwest::Url::parse(url)?,
+            None => base.join("api/v2/write")?,
+        };
         let me = Self {
             client,
-            base: reqwest::Url::parse(&config.host)?,
+            health_url,
+            write_url,
             org: config.org.to_owned(),
             bucket: config.bucket.to_owned(),
         };

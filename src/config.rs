@@ -90,6 +90,7 @@ pub struct Influxdb2Config {
     pub org: String,
     pub token: String,
     pub bucket: String,
+    pub write_url: Option<String>,
 }
 
 fn default_host() -> String {
