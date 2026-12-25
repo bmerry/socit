@@ -42,19 +42,6 @@ pub struct CoilUpdate {
 
 #[async_trait]
 pub trait Monitor: Send {
-    async fn soc_update(&mut self, update: SocUpdate) -> Result<(), Box<dyn Error>>;
-    async fn coil_update(&mut self, update: CoilUpdate) -> Result<(), Box<dyn Error>>;
-}
-
-pub struct NullMonitor;
-
-#[async_trait]
-impl Monitor for NullMonitor {
-    async fn soc_update(&mut self, _: SocUpdate) -> Result<(), Box<dyn Error>> {
-        Ok(())
-    }
-
-    async fn coil_update(&mut self, _: CoilUpdate) -> Result<(), Box<dyn Error>> {
-        Ok(())
-    }
+    async fn soc_update(&mut self, update: &SocUpdate) -> Result<(), Box<dyn Error>>;
+    async fn coil_update(&mut self, update: &CoilUpdate) -> Result<(), Box<dyn Error>>;
 }

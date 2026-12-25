@@ -26,7 +26,7 @@ use socit::control;
 use socit::esp_api::API;
 use socit::influxdb2::Influxdb2Monitor;
 use socit::inverter::{DryrunInverter, Inverter};
-use socit::monitoring::{Monitor, NullMonitor};
+use socit::monitoring::Monitor;
 use socit::sun::{ArraySolarPredictor, PanelSolarPredictor};
 use socit::sunsynk::SunsynkInverter;
 
@@ -86,10 +86,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let esp_handle = tokio::spawn(async move {
         control::poll_esp(&api, &schedule_id, config.esp.interval, &state, esp_token).await;
     });
-    let mut monitor: Box<dyn Monitor> = match &config.influxdb2 {
-        Some(conf) => Box::new(Influxdb2Monitor::new(conf).await?),
-        None => Box::new(NullMonitor {}),
-    };
+    let mut monitors: Vec<Box<dyn Monitor>> = Vec::new();
+    // TODO: could do in parallel?
+    for conf in config.influxdb2.iter() {
+        let monitor = Influxdb2Monitor::new(conf).await?;
+        monitors.push(Box::new(monitor));
+    }
     let panel_predictors: Vec<_> = config
         .inverter
         .panels
@@ -112,7 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             inverter.as_mut(),
             &config,
             &predictor,
-            &mut *monitor,
+            &mut monitors,
             &state2,
             config.esp.timeout,
             control_token,

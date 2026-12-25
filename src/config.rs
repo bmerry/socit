@@ -109,5 +109,6 @@ pub struct Config {
     pub inverter: InverterConfig,
     pub coil: Option<CoilConfig>,
     pub esp: EspConfig,
-    pub influxdb2: Option<Influxdb2Config>,
+    #[serde(default)]
+    pub influxdb2: Vec<Influxdb2Config>,
 }

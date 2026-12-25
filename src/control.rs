@@ -242,7 +242,7 @@ async fn update_soc(
     inverter: &mut dyn Inverter,
     config: &InverterConfig,
     predictor: &dyn SolarPredictor,
-    monitor: &mut dyn Monitor,
+    monitors: &mut [Box<dyn Monitor>],
     state: &Mutex<Option<State>>,
     esp_timeout: Duration,
     now: Timestamp,
@@ -331,8 +331,10 @@ async fn update_soc(
         info!("Setting full export to {full_export}");
         inverter.set_full_export(full_export).await?;
     }
-    if let Err(err) = monitor.soc_update(update).await {
-        warn!("Failed to update monitoring: {err}");
+    for monitor in monitors.iter_mut() {
+        if let Err(err) = monitor.soc_update(&update).await {
+            warn!("Failed to update monitoring: {err}");
+        }
     }
 
     Ok(())
@@ -344,7 +346,7 @@ trait Controller: Send + Unpin {
     async fn update(
         &mut self,
         inverter: &mut dyn Inverter,
-        monitor: &mut dyn Monitor,
+        monitors: &mut [Box<dyn Monitor>],
         now: Timestamp,
     );
     async fn shutdown(&mut self, inverter: &mut dyn Inverter);
@@ -382,14 +384,14 @@ impl Controller for SocController<'_> {
     async fn update(
         &mut self,
         inverter: &mut dyn Inverter,
-        monitor: &mut dyn Monitor,
+        monitors: &mut [Box<dyn Monitor>],
         now: Timestamp,
     ) {
         if let Err(err) = update_soc(
             inverter,
             self.config,
             self.predictor,
-            monitor,
+            monitors,
             self.state,
             self.esp_timeout,
             now,
@@ -437,7 +439,7 @@ impl<'a> CoilController<'a> {
     async fn update_fallible(
         &mut self,
         inverter: &mut dyn Inverter,
-        monitor: &mut dyn Monitor,
+        monitors: &mut [Box<dyn Monitor>],
         now: Timestamp,
     ) -> Result<()> {
         let info = inverter.get_coil().await?;
@@ -481,8 +483,10 @@ impl<'a> CoilController<'a> {
             target: mean,
             setting: self.last_setting,
         };
-        if let Err(err) = monitor.coil_update(update).await {
-            warn!("Failed to update monitoring: {err}");
+        for monitor in monitors.iter_mut() {
+            if let Err(err) = monitor.coil_update(&update).await {
+                warn!("Failed to update monitoring: {err}");
+            }
         }
         Ok(())
     }
@@ -497,10 +501,10 @@ impl Controller for CoilController<'_> {
     async fn update(
         &mut self,
         inverter: &mut dyn Inverter,
-        monitor: &mut dyn Monitor,
+        monitors: &mut [Box<dyn Monitor>],
         now: Timestamp,
     ) {
-        match self.update_fallible(inverter, monitor, now).await {
+        match self.update_fallible(inverter, monitors, now).await {
             Ok(_) => {}
             Err(err) => {
                 error!("Failed to update CT coil: {err}");
@@ -515,7 +519,7 @@ pub async fn control_inverter(
     inverter: &mut dyn Inverter,
     config: &Config,
     predictor: &dyn SolarPredictor,
-    monitor: &mut dyn Monitor,
+    monitors: &mut [Box<dyn Monitor>],
     state: &Mutex<Option<State>>,
     esp_timeout: Duration,
     token: CancellationToken,
@@ -539,7 +543,7 @@ pub async fn control_inverter(
 
     loop {
         tokio::select! {
-            Some((idx, _)) = stream.next() => { controllers[idx].update(inverter, monitor, Timestamp::now()).await; }
+            Some((idx, _)) = stream.next() => { controllers[idx].update(inverter, monitors, Timestamp::now()).await; }
             _ = token.cancelled() => { break; }
         }
     }
@@ -562,7 +566,6 @@ mod test {
     use crate::config::InverterConfig;
     use crate::esp_api::ScheduleResponse;
     use crate::inverter::test::TestInverter;
-    use crate::monitoring::NullMonitor;
     use crate::sun::SolarPredictor;
     use crate::sun::test::LinearSolarPredictor;
 
@@ -640,9 +643,9 @@ mod test {
         let predictor = predictor();
         let mut controller =
             SocController::new(&config, &predictor, &state_mutex, Duration::from_secs(3600));
-        let mut monitor = NullMonitor {};
+        let mut monitors = Vec::new();
         controller
-            .update(&mut inverter, &mut monitor, hms(6, 0, 0))
+            .update(&mut inverter, &mut monitors, hms(6, 0, 0))
             .await;
         assert_eq!(inverter.target_soc, 50.0);
     }
@@ -660,13 +663,13 @@ mod test {
         let predictor = predictor();
         let mut controller =
             SocController::new(&config, &predictor, &state_mutex, Duration::from_secs(3600));
-        let mut monitor = NullMonitor {};
+        let mut monitors = Vec::new();
         // 3 hours until the solar switches on, at 100W (2% per hour)
-        controller.update(&mut inverter, &mut monitor, now).await;
+        controller.update(&mut inverter, &mut monitors, now).await;
         assert_eq!(inverter.target_soc, 31.0);
         // Ensure it doesn't charge up to this level if already below
         inverter.soc = 28.0;
-        controller.update(&mut inverter, &mut monitor, now).await;
+        controller.update(&mut inverter, &mut monitors, now).await;
         assert_eq!(inverter.target_soc, 28.0);
     }
 
@@ -686,21 +689,21 @@ mod test {
             &state_mutex,
             Duration::from_secs(86400),
         );
-        let mut monitor = NullMonitor {};
+        let mut monitors = Vec::new();
         // We could use up to 40% during loadshedding (20%/h for 2h), and want
         // to end with 25%, so we need to start load-shedding at 65%.
         controller
-            .update(&mut inverter, &mut monitor, hms(10, 0, 0))
+            .update(&mut inverter, &mut monitors, hms(10, 0, 0))
             .await;
         assert_eq!(inverter.target_soc, 65.0);
         // We charge at 50% per hour, so 0.5h earlier we must be at 40%.
         controller
-            .update(&mut inverter, &mut monitor, hms(9, 30, 0))
+            .update(&mut inverter, &mut monitors, hms(9, 30, 0))
             .await;
         assert_eq!(inverter.target_soc, 40.0);
         // As load shedding progresses, we need to preserve less
         controller
-            .update(&mut inverter, &mut monitor, hms(11, 0, 0))
+            .update(&mut inverter, &mut monitors, hms(11, 0, 0))
             .await;
         assert_eq!(inverter.target_soc, 45.0);
     }
@@ -724,24 +727,24 @@ mod test {
             &state_mutex,
             Duration::from_secs(86400),
         );
-        let mut monitor = NullMonitor {};
+        let mut monitors = Vec::new();
 
         controller
-            .update(&mut inverter, &mut monitor, hms(9, 0, 0))
+            .update(&mut inverter, &mut monitors, hms(9, 0, 0))
             .await;
         assert_eq!(inverter.full_export, true);
         assert_relative_eq!(inverter.target_soc, 40.0, epsilon = 1e-9);
 
         // We can only guarantee draining the battery at 50%/h
         controller
-            .update(&mut inverter, &mut monitor, hms(8, 30, 0))
+            .update(&mut inverter, &mut monitors, hms(8, 30, 0))
             .await;
         assert_eq!(inverter.full_export, true);
         assert_relative_eq!(inverter.target_soc, 65.0, epsilon = 1e-9);
 
         // If the battery is already below the target, do not try to export
         controller
-            .update(&mut inverter, &mut monitor, hms(8, 0, 0))
+            .update(&mut inverter, &mut monitors, hms(8, 0, 0))
             .await;
         assert_eq!(inverter.full_export, false);
         assert_relative_eq!(inverter.target_soc, 27.0, epsilon = 1e-9);

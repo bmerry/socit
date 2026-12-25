@@ -178,7 +178,7 @@ impl Influxdb2Monitor {
 
 #[async_trait]
 impl Monitor for Influxdb2Monitor {
-    async fn soc_update(&mut self, update: SocUpdate) -> Result<(), Box<dyn Error>> {
+    async fn soc_update(&mut self, update: &SocUpdate) -> Result<(), Box<dyn Error>> {
         let mut fields: Vec<(&str, FieldValue)> = vec![
             ("target_soc_low", update.target_soc_low.into()),
             ("target_soc_high", update.target_soc_high.into()),
@@ -201,7 +201,7 @@ impl Monitor for Influxdb2Monitor {
         self.write("socit", update.time, fields).await
     }
 
-    async fn coil_update(&mut self, update: CoilUpdate) -> Result<(), Box<dyn Error>> {
+    async fn coil_update(&mut self, update: &CoilUpdate) -> Result<(), Box<dyn Error>> {
         let mut fields: Vec<(&str, FieldValue)> = vec![("active", update.active.into())];
         if let Some(target) = update.target {
             fields.push(("target", target.into()));
