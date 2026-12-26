@@ -31,6 +31,7 @@ use crate::esp_api::{API, ScheduleResponse};
 use crate::inverter::{Info, Inverter, Result};
 use crate::monitoring::{CoilUpdate, Monitor, SocUpdate};
 use crate::sun::SolarPredictor;
+use crate::utils::format_error;
 
 pub struct State {
     pub response: ScheduleResponse,
@@ -62,7 +63,7 @@ pub async fn poll_esp(
                 info!("Successfully updated schedule info from EskomSePush");
             }
             Err(err) => {
-                warn!("Failed to update from EskomSePush: {err:?}");
+                warn!("Failed to update from EskomSePush: {}", format_error(&err));
             }
         }
     }
@@ -333,7 +334,10 @@ async fn update_soc(
     }
     for monitor in monitors.iter_mut() {
         if let Err(err) = monitor.soc_update(&update).await {
-            warn!("Failed to update monitoring: {err}");
+            warn!(
+                "Failed to update monitoring: {}",
+                format_error(err.as_ref())
+            );
         }
     }
 
@@ -398,7 +402,7 @@ impl Controller for SocController<'_> {
         )
         .await
         {
-            warn!("Failed to update inverter: {err}");
+            warn!("Failed to update inverter: {}", format_error(err.as_ref()));
         }
     }
 
@@ -485,7 +489,10 @@ impl<'a> CoilController<'a> {
         };
         for monitor in monitors.iter_mut() {
             if let Err(err) = monitor.coil_update(&update).await {
-                warn!("Failed to update monitoring: {err}");
+                warn!(
+                    "Failed to update monitoring: {}",
+                    format_error(err.as_ref())
+                );
             }
         }
         Ok(())

@@ -24,3 +24,4 @@ pub mod inverter;
 pub mod monitoring;
 pub mod sun;
 pub mod sunsynk;
+pub mod utils;

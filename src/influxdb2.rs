@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use crate::config::Influxdb2Config;
 use crate::monitoring::{CoilUpdate, Monitor, SocUpdate};
+use crate::utils::format_error;
 
 #[derive(Deserialize, Debug)]
 struct ClientError {
@@ -176,7 +177,10 @@ impl Influxdb2Monitor {
                 );
             }
             Err(err) => {
-                warn!("Could not connect to Influxdb server: {err}");
+                warn!(
+                    "Could not connect to Influxdb server: {}",
+                    format_error(err.as_ref())
+                );
             }
         }
         Ok(me)
