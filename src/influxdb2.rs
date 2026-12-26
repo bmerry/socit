@@ -151,9 +151,14 @@ impl Influxdb2Monitor {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(reqwest::header::AUTHORIZATION, token_header);
 
+        // Connection pooling is disabled because it is not really needed
+        // at the low request rates we have, and can cause some requests to
+        // fail if the attempt to re-use a connection races with the other
+        // side applying an idle timeout.
         let client = reqwest::Client::builder()
             .default_headers(headers)
             .timeout(Duration::from_secs(5))
+            .pool_max_idle_per_host(0)
             .build()?;
         let base = reqwest::Url::parse(&config.host)?;
         let health_url = base.join("health")?;
