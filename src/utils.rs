@@ -19,7 +19,7 @@ use std::fmt::Write;
 pub fn format_error(mut err: &dyn std::error::Error) -> String {
     let mut s = format!("{err}");
     while let Some(src) = err.source() {
-        let _ = write!(s, ": {}", src);
+        let _ = write!(s, ": {src}");
         err = src;
     }
     s
