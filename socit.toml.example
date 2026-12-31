@@ -91,3 +91,12 @@ azimuth = 300.0
 tilt = 18.0
 # Rated power of the panels (W)
 power = 2000.0
+
+[[influxdb2]]
+host = "http://192.168.0.123:8086/"
+org = "my_org"
+token = "my_token"
+bucket = "my_bucket"
+# Optional: can be used to override the API endpoint for writing data
+# e.g. for VictoriaMetrics use:
+write_url = "http://192.168.0.123:8428/write"
