@@ -116,6 +116,22 @@ in load or a cloudy day.
 
 ## Changelog
 
+### 0.7.0
+
+- **Breaking change**: There is now support for multiple Influxdb endpoints, so
+  an `[influxdb2]` section on the config file must be changed to
+  `[[influxdb2]]`.
+- Support Influxdb3 and VictoriaMetrics by
+  - making the health check less strict, only requiring an HTTP 200 response; and
+  - providing a `write_url` option to override the API path for writing data.
+- Add a timeout for Influxdb2 HTTP requests.
+- Disable connection pooling for Influxdb (it would cause errors if the server's
+  idle connection timeout expired just as the connection was being reused).
+- Set MSRV to 1.88.0.
+- Address some clippy issues from Clippy 1.88.0.
+- Report more verbose error messages.
+- Update dependencies.
+
 ### 0.6.0
 
 - Add `min_export_soc` configuration option.
